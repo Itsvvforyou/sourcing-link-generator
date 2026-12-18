@@ -1,0 +1,32 @@
+name: Daily Sourcing Link Generator
+
+on:
+  schedule:
+    - cron: '0 13 * * *' # Runs automatically every day at 13:00 UTC (8:00 AM EST)
+  workflow_dispatch: # Adds a manual trigger button so you can run it anytime
+
+jobs:
+  build-and-run:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Allows GitHub to save the CSV file back to your repo
+
+    steps:
+      - name: Checkout repository code
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Run script
+        run: python generate_links.py
+
+      - name: Save and Commit generated CSV
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+          git add xray_sourcing_links_*.csv
+          git commit -m "Auto-generated daily X-Ray links [skip ci]" || echo "No changes to commit"
+          git push
