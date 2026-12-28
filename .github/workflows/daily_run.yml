@@ -1,27 +1,23 @@
 import csv
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote_plus
 
 
 VISA_SYNONYMS = {
     "H4 EAD": ['"H4 EAD"', '"H4-EAD"', '"H-4 EAD"'],
-    "GC EAD": ['"GC EAD"', '"GC-EAD"', '"EAD"'],
+    "GC EAD": ['"GC EAD"', '"GC-EAD"'],
     "GC": ['"Green Card"', '"GC"'],
     "USC": ['"US Citizen"', '"USC"', '"U.S. Citizen"'],
 }
 
 
-def build_xray_links(
+def build_linkedin_xray(
     skills: list[str],
     visa_tags: list[str] | None = None,
     locations: list[str] | None = None,
-) -> dict[str, str]:
-    """
-    Generate clickable Google X-Ray search URLs for LinkedIn profiles
-    and public PDF/DOCX resumes.
-    """
+) -> str:
+    """Generate a clickable Google X-Ray URL for LinkedIn profiles only."""
     def or_group(items: list[str], quote_items: bool = True) -> str:
         cleaned = [item.strip() for item in items if item and item.strip()]
         if not cleaned:
@@ -34,8 +30,7 @@ def build_xray_links(
 
     parts: list[str] = []
 
-    skills_block = or_group(skills)
-    if skills_block:
+    if skills_block := or_group(skills):
         parts.append(skills_block)
 
     if visa_tags:
@@ -43,108 +38,33 @@ def build_xray_links(
         for tag in visa_tags:
             key = tag.strip().upper()
             visa_terms.extend(VISA_SYNONYMS.get(key, [f'"{tag.strip()}"']))
-        unique_visa_terms = list(dict.fromkeys(visa_terms))
-        parts.append(or_group(unique_visa_terms, quote_items=False))
+        parts.append(or_group(list(dict.fromkeys(visa_terms)), quote_items=False))
 
-    if locations:
-        loc_block = or_group(locations)
-        if loc_block:
-            parts.append(loc_block)
+    if locations and (loc_block := or_group(locations)):
+        parts.append(loc_block)
 
-    core_query = " ".join(parts)
-
-    linkedin_query = f'site:linkedin.com/in {core_query} -intitle:"jobs" -inurl:"/jobs"'
-    resume_query = (
-        f'(filetype:pdf OR filetype:docx) {core_query} '
-        '("resume" OR "curriculum vitae") -job -jobs -apply -template'
-    )
-
-    base = "https://www.google.com/search?q="
-    return {
-        "linkedin_xray": f"{base}{quote_plus(linkedin_query)}",
-        "resume_pdf_docx_xray": f"{base}{quote_plus(resume_query)}",
-    }
+    query = f'site:linkedin.com/in {" ".join(parts)} -intitle:"jobs" -inurl:"/jobs"'
+    return f"https://www.google.com/search?q={quote_plus(query)}"
 
 
-def _split_csv_field(value: str | None) -> list[str]:
-    """Split semicolon- or pipe-delimited CSV cells into a clean list."""
-    if not value:
-        return []
-    separator = "|" if "|" in value else ";"
-    return [item.strip() for item in value.split(separator) if item.strip()]
-
-
-def load_roles(config_path: str | Path) -> list[dict]:
-    """Load role definitions from a JSON or CSV config file."""
-    path = Path(config_path)
-    suffix = path.suffix.lower()
-
-    if suffix == ".json":
-        with path.open("r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, list):
-            raise ValueError("JSON config must be a list of role objects.")
-        return data
-
-    if suffix == ".csv":
-        roles: list[dict] = []
-        with path.open("r", encoding="utf-8-sig", newline="") as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                roles.append({
-                    "role": (row.get("role") or "").strip(),
-                    "skills": _split_csv_field(row.get("skills")),
-                    "visa_tags": _split_csv_field(row.get("visa_tags")),
-                    "locations": _split_csv_field(row.get("locations")),
-                })
-        return roles
-
-    raise ValueError(f"Unsupported config format: {suffix}. Use .json or .csv.")
-
-
-def export_xray_csv(
-    config_path: str | Path = "roles.json",
-    output_csv: str | Path = "xray_links.csv",
-) -> None:
-    """Read roles from config_path and write X-Ray URLs to a Google-Sheets-ready CSV."""
-    roles = load_roles(config_path)
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-    fieldnames = [
-        "role",
-        "skills",
-        "visa_tags",
-        "locations",
-        "linkedin_xray",
-        "resume_pdf_docx_xray",
-        "generated_at",
-    ]
-
+def main(config_path: str = "roles.json", output_csv: str = "linkedin_links.csv") -> None:
+    roles = json.loads(Path(config_path).read_text(encoding="utf-8"))
     with Path(output_csv).open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-
+        writer = csv.writer(f)
+        writer.writerow(["role", "skills", "visa_tags", "locations", "linkedin_xray"])
         for entry in roles:
-            role_name = (entry.get("role") or "Untitled Role").strip()
             skills = entry.get("skills") or []
             visa_tags = entry.get("visa_tags") or []
             locations = entry.get("locations") or []
-
-            links = build_xray_links(skills, visa_tags, locations)
-
-            writer.writerow({
-                "role": role_name,
-                "skills": ", ".join(skills),
-                "visa_tags": ", ".join(visa_tags),
-                "locations": ", ".join(locations),
-                "linkedin_xray": links["linkedin_xray"],
-                "resume_pdf_docx_xray": links["resume_pdf_docx_xray"],
-                "generated_at": timestamp,
-            })
-
-    print(f"Wrote {len(roles)} role(s) to {output_csv}")
+            writer.writerow([
+                entry.get("role", ""),
+                ", ".join(skills),
+                ", ".join(visa_tags),
+                ", ".join(locations),
+                build_linkedin_xray(skills, visa_tags, locations),
+            ])
+    print(f"Wrote {len(roles)} LinkedIn X-Ray link(s) to {output_csv}")
 
 
 if __name__ == "__main__":
-    # Switch "roles.json" to "roles.csv" if you prefer CSV input
-    export_xray_csv("roles.json", "xray_links.csv")
+    main()
