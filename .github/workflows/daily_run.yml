@@ -1,70 +1,34 @@
-import csv
-import json
-from pathlib import Path
-from urllib.parse import quote_plus
+name: Daily Sourcing Link Generator
 
+on:
+  schedule:
+    # 03:30 UTC = 9:00 AM IST daily
+    - cron: '30 3 * * *'
+  workflow_dispatch:
 
-VISA_SYNONYMS = {
-    "H4 EAD": ['"H4 EAD"', '"H4-EAD"', '"H-4 EAD"'],
-    "GC EAD": ['"GC EAD"', '"GC-EAD"'],
-    "GC": ['"Green Card"', '"GC"'],
-    "USC": ['"US Citizen"', '"USC"', '"U.S. Citizen"'],
-}
+permissions:
+  contents: write
 
+jobs:
+  run-script:
+    runs-on: ubuntu-latest
 
-def build_linkedin_xray(
-    skills: list[str],
-    visa_tags: list[str] | None = None,
-    locations: list[str] | None = None,
-) -> str:
-    """Generate a clickable Google X-Ray URL for LinkedIn profiles only."""
-    def or_group(items: list[str], quote_items: bool = True) -> str:
-        cleaned = [item.strip() for item in items if item and item.strip()]
-        if not cleaned:
-            return ""
-        formatted = [
-            f'"{item}"' if quote_items and not item.startswith('"') else item
-            for item in cleaned
-        ]
-        return f"({' OR '.join(formatted)})"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    parts: list[str] = []
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-    if skills_block := or_group(skills):
-        parts.append(skills_block)
+      - name: Run generate_links.py
+        run: python generate_links.py
 
-    if visa_tags:
-        visa_terms: list[str] = []
-        for tag in visa_tags:
-            key = tag.strip().upper()
-            visa_terms.extend(VISA_SYNONYMS.get(key, [f'"{tag.strip()}"']))
-        parts.append(or_group(list(dict.fromkeys(visa_terms)), quote_items=False))
-
-    if locations and (loc_block := or_group(locations)):
-        parts.append(loc_block)
-
-    query = f'site:linkedin.com/in {" ".join(parts)} -intitle:"jobs" -inurl:"/jobs"'
-    return f"https://www.google.com/search?q={quote_plus(query)}"
-
-
-def main(config_path: str = "roles.json", output_csv: str = "linkedin_links.csv") -> None:
-    roles = json.loads(Path(config_path).read_text(encoding="utf-8"))
-    with Path(output_csv).open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["role", "skills", "visa_tags", "locations", "linkedin_xray"])
-        for entry in roles:
-            skills = entry.get("skills") or []
-            visa_tags = entry.get("visa_tags") or []
-            locations = entry.get("locations") or []
-            writer.writerow([
-                entry.get("role", ""),
-                ", ".join(skills),
-                ", ".join(visa_tags),
-                ", ".join(locations),
-                build_linkedin_xray(skills, visa_tags, locations),
-            ])
-    print(f"Wrote {len(roles)} LinkedIn X-Ray link(s) to {output_csv}")
-
-
-if __name__ == "__main__":
-    main()
+      - name: Commit and push updated CSV
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add xray_links.csv
+          git diff --staged --quiet || git commit -m "Update xray_links.csv"
+          git push
