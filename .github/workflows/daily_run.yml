@@ -25,10 +25,10 @@ jobs:
       - name: Run generate_links.py
         run: python generate_links.py
 
-      - name: Commit and push updated CSV
+      - name: Commit and push updated files
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add xray_links.csv
-          git diff --staged --quiet || git commit -m "Update xray_links.csv"
+          git add -A
+          git diff --staged --quiet || git commit -m "Update daily sourcing links"
           git push
